@@ -1,79 +1,99 @@
 # altdb
 
-A KernelSU module that provides ADB over local-network TCP or guest-to-host vsock.
+A standalone, TLS-only ADB daemon for KernelSU over local-network TCP or guest-to-host `vsock`.
 
-Connect with the standard `adb` client and manage pairing, ports and permissions through the module WebUI.
-System adbd and its existing authorizations are left untouched.
+Connect with the standard `adb` client and manage pairing, ports, interfaces, and permissions from the KernelSU WebUI. System `adbd` and its existing keys are left untouched.
 
-## Features
+## Highlights
 
-- TLS-encrypted ADB connections. TCP uses six-digit pairing codes. In vsock mode the VM host can connect with any ADB key, without pairing.
-- Shell access, file transfers, app installation and removal, logs, reboot, and forward/reverse port forwarding.
-- Wi-Fi over IPv4 by default, with optional per-interface binding in the WebUI (including Ethernet, VPN and cellular interfaces).
-- Both backends pause while system USB or wireless debugging is enabled, then resume after debugging is disabled and system adbd has stopped. vsock operates independently of Wi-Fi, Ethernet and IP addresses.
-- Starts during `post-fs-data`, with a detached watchdog that keeps the boot sequence moving.
-- Session preservation during framework-only soft restarts, while the daemon and transport remain alive.
-- A WebUI for status, connection commands, paired computers and diagnostics, available in English and Simplified Chinese.
+- **TLS 1.3 only**: TCP connections use 6-digit SPAKE2 pairing and per-host key authorization with no plaintext fallback. `vsock` authenticates the VM host (CID 2) directly via TLS without pairing.
+- **Privilege separation**: Network parsing runs in an unprivileged `altdb_net` worker (UID 2000, root escalation blocked via KernelSU), while each ADB service runs in its own isolated child process.
+- **Everyday ADB support**: Interactive and non-interactive shell, `push`/`pull` file sync, app install/uninstall, `logcat`, `reboot`, and `forward`/`reverse` port forwarding.
+- **Flexible networking**: Auto-binds active Wi-Fi IPv4 interfaces with mDNS discovery by default, or bind specific interfaces (Ethernet, VPN, cellular) with per-interface socket binding and ingress filtering.
+- **Clean lifecycle**: Starts early during `post-fs-data`, yields automatically whenever system debugging is enabled, supports KernelSU hot install, and preserves active sessions across framework-only soft restarts.
+- **Built-in WebUI**: Live status, one-tap copy commands, pairing code display, settings, host management, and diagnostics in English and Simplified Chinese.
 
 ## Requirements
 
-- Android 11 or later on an ARM64 device.
-- KernelSU v3.2.5 (32525) or later.
-- A computer with `adb` installed. TCP requires a reachable local network; vsock requires a virtual machine with an AF_VSOCK transport.
+- **Android 11+** (API 30+) on **ARM64** (`arm64-v8a`)
+- **KernelSU v3.2.5** (`32525`) or later
+- A computer with standard **`adb`** installed:
+  - **TCP**: reachable IPv4 network
+  - **vsock**: VM environment with `AF_VSOCK` transport
 
-## Getting started
+## Quick Start (TCP)
 
-1. Install the module ZIP in KernelSU Manager. With hot install support it starts immediately; otherwise restart the phone as prompted.
-2. Turn off system USB debugging and wireless debugging.
-3. Open the module WebUI. For vsock, follow the **vsock** section below. For TCP, wait for the service to start and select **Start pairing**.
-4. Run the commands shown in the WebUI on your computer. Enter the six-digit code when prompted:
+1. Install the module ZIP in KernelSU Manager. On KernelSU versions with hot install, altdb starts immediately; otherwise reboot as prompted.
+2. Disable system **USB debugging** and **Wireless debugging**.
+3. Open the module **WebUI** and select **Start pairing**.
+4. Run the commands shown in the WebUI on your computer and enter the 6-digit pairing code:
 
    ```sh
-   adb pair PHONE_IP:PAIRING_PORT
-   adb connect PHONE_IP:CONNECTION_PORT
+   adb pair <PHONE_IP>:<PAIRING_PORT>
+   adb connect <PHONE_IP>:<CONNECTION_PORT>
    ```
 
-Pairing and connection ports are different. The pairing window lasts five minutes and closes after a successful pairing.
-On later connections, use `adb connect` directly. Paired computers may also reconnect automatically when network discovery is available.
+> Pairing and connection use different ports. A pairing window stays open for 5 minutes and closes automatically after one successful pairing. Afterward, reconnect with `adb connect` directly (or let `adb` discover the device via mDNS).
 
-## Settings and permissions
+## Controls & Coexistence
 
-The module's **Action** button toggles altdb on or off and saves the setting, just like the WebUI switch. Turning it off disconnects current sessions. Both backends yield to system debugging. The CLI equivalent is `altdb ctl toggle`.
+- **Enable / disable**: Toggle altdb using the WebUI master switch, the KernelSU module **Action** button, or `altdb ctl toggle`. Turning it off persists the state and disconnects active sessions.
+- **System debugging coexistence**: Both TCP and `vsock` backends automatically pause while system USB or wireless debugging is enabled (or system `adbd` is running), closing listeners and sessions. Once debugging is turned off and `adbd` has stopped, altdb resumes automatically in `shell` mode.
 
-Use the WebUI to configure:
+## Settings
 
-- **Backend:** `tcp` by default, or `vsock`. Existing configurations select TCP. Switching backend disconnects sessions and closes pairing.
+All options are configured from the module WebUI:
 
-- **Connection port (TCP):** Random by default, or a fixed port from `1024–65535`. An occupied fixed port is reported as an error. vsock always uses port `5555`.
-- **Enable mDNS (TCP):** On by default. Advertises connection and pairing services on LAN interfaces for automatic discovery. Interfaces that reject multicast are skipped without stopping TCP startup. When disabled, use the commands in the WebUI to pair and connect manually. Changing this setting restarts TCP sessions.
-- **Network interfaces (TCP):** Automatically binds active Wi-Fi IPv4 interfaces by default. Select specific device interfaces (such as Ethernet, VPN or cellular interfaces) in the WebUI to bind those interfaces instead; unchecking all returns to automatic Wi-Fi matching. Each bound interface uses per-interface socket binding and ingress filtering. The port, mDNS and interface controls are hidden for vsock; their saved values apply when switching back to TCP.
-- **Allow adb root:** Off by default. When enabled, `adb root` selects root permissions for new services across all connections; `adb unroot` selects shell permissions. TLS connections stay open, and running services keep their existing permissions. A service restart restores shell mode.
-- **Private PTY:** Off by default. New terminal sessions allocate their PTY in a separate devpts instance while the shell keeps its original mount namespace. Changing the setting affects new terminals only. Use existing terminal descriptors or `/dev/tty` to reopen the terminal; the pathname returned by `tty` may be absent or refer to another terminal in the shell's mount view.
-- **Paired computers (TCP):** Revoking a computer disconnects it immediately. It must pair again to reconnect.
-- **Language:** Follows the system by default. A manual language choice is saved on the device.
+| Setting | Default | Description |
+| --- | --- | --- |
+| **Transport backend** | `TCP` | Choose between `TCP` and `vsock`. Switching disconnects sessions and closes pairing; TCP settings are saved while hidden in `vsock` mode. |
+| **Connection port** *(TCP)* | `Random` | Use a random port or a fixed port (`1024–65535`). Port conflicts are reported as an error. `vsock` always listens on port `5555`. |
+| **mDNS discovery** *(TCP)* | `On` | Advertises connection and pairing services on bound LAN interfaces (`Wi-Fi` / Ethernet). Interfaces that reject multicast are skipped without blocking startup. |
+| **Network interfaces** *(TCP)* | `Auto (Wi-Fi)` | Automatically binds active Wi-Fi IPv4 interfaces when none are selected, or binds only selected interfaces (Ethernet, VPN, cellular, etc.) with per-interface socket binding and ingress filtering. |
+| **Allow adb root** | `Off` | Permits `adb root` / `adb unroot` to switch permissions for *new* services across connections without dropping TLS sessions or changing running services. Toggling this setting disconnects existing sessions; a service restart resets to `shell`. |
+| **Private PTY** | `Off` | Allocates new terminal PTYs in a separate `devpts` instance while keeping the shell in its original mount namespace. Programs that reopen their terminal should use existing FDs or `/dev/tty` rather than the path returned by `tty`. |
+| **Paired computers** *(TCP)* | — | Revoking a host immediately disconnects it; it must pair again to reconnect. |
+| **Language** | `System` | Follows system locale (`English` / `简体中文`) or stores a manual override on the device. |
 
-Connections use shell permissions by default. Shell access to `su` follows KernelSU's authorization for shell. Changing the adb root setting in the WebUI disconnects existing sessions. Module upgrades preserve settings and pairing records; uninstalling removes the module's own data. CLI messages are in English.
+### Permissions, Shell Environment & Upgrades
 
-On KernelSU versions with hot install support, installing or updating altdb starts the new version without rebooting. An update restarts the service and disconnects existing sessions; paired computers can reconnect without pairing again. Older KernelSU versions apply the module after a reboot.
+- Sessions start with `shell` permissions by default; access to `su` follows KernelSU's grant for `shell`.
+- After `adb root`, new shells append `/data/adb/ksu/bin` to `PATH`. Interactive shells load `/data/adb/ksu/.ksurc` when present, matching KernelSU; non-interactive commands (`adb shell <cmd>`, `adb exec-out <cmd>`) do not. Running `adb unroot` restores the default environment for new shells.
+- Module updates preserve settings and paired computers (hot install restarts the daemon and disconnects active sessions without requiring re-pairing). Uninstalling removes altdb's own data directory (`/data/adb/altdb`).
 
-After `adb root`, new shells append `/data/adb/ksu/bin` to `PATH`. Interactive shells load `/data/adb/ksu/.ksurc` when it exists, matching KernelSU; non-interactive commands such as `adb shell command` and `adb exec-out command` do not load it. `adb unroot` restores the normal environment for new shells.
+## vsock Backend
 
-## vsock
+Select **vsock** in the WebUI (or set `"backend": "vsock"` in the configuration). The `vsock` backend is completely independent of Wi-Fi, Ethernet, and IP addresses.
 
-Select **vsock** in the WebUI or set `"backend":"vsock"` in the configuration. Like TCP, this backend pauses when system USB or wireless debugging is enabled, and resumes only after debugging is disabled and system adbd has stopped. Pausing closes listeners, pairing and sessions. The same checks for unavailable settings and framework restart grace apply to both backends. Wi-Fi changes and IP addresses do not affect vsock listeners or connections.
-
-The AF_VSOCK listener accepts connections from the VM host (CID 2) on port `5555`. ADB uses TLS 1.3 and the client proves possession of its key. Each Mac running an exported VM can use its own ADB key immediately. These connections do not create TCP pairing records.
-
-SuperAVD supplies the host bridge. To set one up on a Linux VM host, bind it to loopback. Any client that can reach the bridge has the host's ADB access.
+- Listens on `AF_VSOCK` port `5555` and accepts TLS 1.3 connections only from the VM host (`CID 2`).
+- The host proves possession of its ADB key during the TLS handshake—no pairing step or pairing records are used, so any host running the VM can connect immediately with its own ADB key.
+- Works directly with SuperAVD's host bridge. On a Linux VM host, forward the guest endpoint to loopback (bind only to `127.0.0.1`, as any client able to reach the bridge shares host ADB access):
 
 ```sh
-socat TCP4-LISTEN:15555,bind=127.0.0.1,reuseaddr,fork VSOCK-CONNECT:GUEST_CID:5555
-# In another terminal:
+socat TCP4-LISTEN:15555,bind=127.0.0.1,reuseaddr,fork VSOCK-CONNECT:<GUEST_CID>:5555
 adb connect 127.0.0.1:15555
 ```
 
-## Scope
+## CLI
 
-altdb provides TCP and vsock ADB. USB gadget transport, JDWP/IDE debugging, incremental installation, remount, verity and recovery sideload are not supported. Some system commands depend on device permissions.
+The binary is installed at `/data/adb/modules/altdb/bin/altdb` (CLI output is always in English):
 
-If a connection fails, check the pause reason in the WebUI, check the selected backend's debugging switch and connection path, then try the manual connection command shown on the page.
+```sh
+altdb ctl status       # Show daemon state, endpoints, config, and paired hosts (JSON)
+altdb ctl toggle       # Enable or disable altdb
+altdb ctl pair-start   # Open a 5-minute TCP pairing window
+altdb ctl pair-stop    # Close the active pairing window
+altdb ctl logs         # Show recent daemon events
+altdb doctor           # Check KernelSU version, UAPI, and escalation isolation
+```
+
+## Scope & Troubleshooting
+
+- **Not supported**: USB gadget transport, JDWP/IDE debugging, incremental installation, `remount`, `verity`, and recovery sideload. Some commands remain subject to device permissions.
+- **Connection issues**: Check the status reason and **Diagnostics** log in the WebUI, confirm system USB/wireless debugging is off, run `altdb doctor` if the service is unavailable, and try the manual `adb connect` command shown on the page.
+
+## Documentation
+
+- [Architecture & Security Boundaries](docs/ARCHITECTURE.md)
+- [Building & Development](docs/BUILD.md)
+- [Validation Notes](docs/VALIDATION.md)
