@@ -120,7 +120,7 @@ impl Store {
             }
             return Err(error.into());
         }
-        let config = if path.join("config.json").exists() {
+        let mut config = if path.join("config.json").exists() {
             read::<Config>(&path.join("config.json"))?
         } else {
             let c = Config::default();
@@ -128,6 +128,7 @@ impl Store {
             c
         };
         config.validate()?;
+        config.normalize();
         let identity = if path.join("identity.json").exists() {
             read::<Identity>(&path.join("identity.json"))?
         } else {
@@ -156,8 +157,9 @@ impl Store {
         })
     }
 
-    pub fn configure(&mut self, config: Config) -> Result<()> {
+    pub fn configure(&mut self, mut config: Config) -> Result<()> {
         config.validate()?;
+        config.normalize();
         atomic(&self.path.join("config.json"), &config)?;
         self.config = config;
         Ok(())

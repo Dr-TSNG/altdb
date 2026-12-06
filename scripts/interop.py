@@ -425,6 +425,22 @@ with tempfile.TemporaryDirectory(prefix="altdb-interop-") as folder:
         daemon.wait(timeout=10)
         daemon = start()
         status = until(running)
+        assert status["interfaces"] == [
+            {"name": "lo", "addresses": ["127.0.0.1"], "wifi": True, "lan": True}
+        ], status["interfaces"]
+        config = status["config"]
+        config["interfaces"] = ["missing0"]
+        ctl("configure", config=config)
+        until(lambda: ctl("status")["state"] == "waiting_network")
+        waiting = ctl("status")
+        assert waiting["reason"] == "Waiting for selected network interfaces", waiting
+        assert waiting["endpoints"] == [], waiting
+        config["interfaces"] = ["lo"]
+        ctl("configure", config=config)
+        until(running)
+        config["interfaces"] = []
+        ctl("configure", config=config)
+        status = until(running)
         assert not status["root"] and status["hosts"][0]["fingerprint"] == fp
         assert json.loads((state / "identity.json").read_text())["guid"] == identity
         config = status["config"]

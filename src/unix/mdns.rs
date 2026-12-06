@@ -1,4 +1,4 @@
-use super::network::{Endpoint, restrict_ingress};
+use super::network::{Endpoint, is_lan_interface, restrict_ingress};
 use anyhow::{Result, ensure};
 use socket2::{Domain, Protocol, SockAddr, Socket, Type};
 use std::{
@@ -11,33 +11,40 @@ use std::{
 pub const CONNECT: &str = "_adb-tls-connect._tcp.local";
 pub const PAIR: &str = "_adb-tls-pairing._tcp.local";
 
-pub fn sockets(endpoints: &[Endpoint], test: bool) -> Result<(Vec<Endpoint>, Vec<UdpSocket>)> {
+fn bind_socket(ep: &Endpoint) -> Result<UdpSocket> {
+    let addr = SocketAddr::from((Ipv4Addr::UNSPECIFIED, 5353));
+    let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
+    socket.set_reuse_address(true)?;
+    socket.set_reuse_port(true)?;
+    socket.bind_device(Some(ep.interface.as_bytes()))?;
+    restrict_ingress(&socket, ep.index)?;
+    socket.bind(&SockAddr::from(addr))?;
+    socket.join_multicast_v4(&Ipv4Addr::new(224, 0, 0, 251), &ep.address)?;
+    socket.set_multicast_if_v4(&ep.address)?;
+    socket.set_multicast_ttl_v4(255)?;
+    socket.set_multicast_loop_v4(false)?;
+    socket.set_nonblocking(true)?;
+    Ok(socket.into())
+}
+
+pub fn sockets(endpoints: &[Endpoint], test: bool) -> (Vec<Endpoint>, Vec<UdpSocket>) {
     if test {
-        return Ok((vec![], vec![]));
+        return (vec![], vec![]);
     }
     let mut seen = BTreeSet::new();
     let mut specs = vec![];
     let mut sockets = vec![];
     for ep in endpoints {
-        if !seen.insert(ep.index) {
+        if !is_lan_interface(&ep.interface) || !seen.insert(ep.index) {
             continue;
         }
-        let addr = SocketAddr::from((Ipv4Addr::UNSPECIFIED, 5353));
-        let socket = Socket::new(Domain::IPV4, Type::DGRAM, Some(Protocol::UDP))?;
-        socket.set_reuse_address(true)?;
-        socket.set_reuse_port(true)?;
-        socket.bind_device(Some(ep.interface.as_bytes()))?;
-        restrict_ingress(&socket, ep.index)?;
-        socket.bind(&SockAddr::from(addr))?;
-        socket.join_multicast_v4(&Ipv4Addr::new(224, 0, 0, 251), &ep.address)?;
-        socket.set_multicast_if_v4(&ep.address)?;
-        socket.set_multicast_ttl_v4(255)?;
-        socket.set_multicast_loop_v4(false)?;
-        socket.set_nonblocking(true)?;
-        specs.push(ep.clone());
-        sockets.push(socket.into());
+        // Skip interfaces that reject mDNS multicast rather than aborting TCP startup.
+        if let Ok(socket) = bind_socket(ep) {
+            specs.push(ep.clone());
+            sockets.push(socket);
+        }
     }
-    Ok((specs, sockets))
+    (specs, sockets)
 }
 
 fn name(out: &mut Vec<u8>, n: &str) {
@@ -264,5 +271,18 @@ mod tests {
         }
         assert_eq!(kinds, [12, 33, 16, 12, 33, 16, 1]);
         assert_eq!(p, b.len());
+    }
+
+    #[test]
+    fn skips_non_lan_interfaces() {
+        let ep = Endpoint {
+            interface: "tun0".into(),
+            index: 999,
+            address: Ipv4Addr::new(100, 64, 0, 2),
+            port: 5555,
+        };
+        let (specs, sockets) = sockets(&[ep], false);
+        assert!(specs.is_empty());
+        assert!(sockets.is_empty());
     }
 }

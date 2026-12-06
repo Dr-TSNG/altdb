@@ -122,6 +122,19 @@
                 ></span
               ><input id="mdns-enabled" type="checkbox" role="switch" checked
             /></label>
+            <div class="interfaces-section">
+              <div class="interfaces-header">
+                <strong data-i18n="interfaces">Network interfaces</strong>
+                <span id="interfaces-mode" class="badge subtle" data-i18n="interfaces_auto"
+                  >Auto (Wi-Fi)</span
+                >
+              </div>
+              <div id="interfaces" class="interfaces-list"></div>
+              <p class="hint" data-i18n="interfaces_hint">
+                Defaults to Wi-Fi interfaces when none are selected. mDNS only runs on LAN
+                interfaces.
+              </p>
+            </div>
           </div>
           <label class="toggle"
             ><span

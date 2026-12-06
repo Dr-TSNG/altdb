@@ -218,6 +218,69 @@ button:hover:not(:disabled) {
   height: 21px;
   flex-shrink: 0;
 }
+.interfaces-section {
+  padding: 16px 0 4px;
+  border-top: 1px solid var(--border);
+}
+.interfaces-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.interfaces-header strong {
+  font-weight: 550;
+  font-size: 14px;
+}
+.interfaces-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.interface-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--inset);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+.interface-item > span {
+  min-width: 0;
+}
+.interface-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.interface-item code {
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.interface-tag {
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--accent);
+  border: 1px solid var(--accent-border);
+  background: var(--accent-tint);
+}
+.interface-item small {
+  margin: 3px 0 0;
+  overflow-wrap: anywhere;
+}
+.interface-item input {
+  accent-color: var(--accent);
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
 .field {
   display: flex;
   justify-content: space-between;

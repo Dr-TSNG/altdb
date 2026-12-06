@@ -9,12 +9,19 @@ import {
 } from './i18n';
 import './style.css';
 
+type InterfaceInfo = {
+  name: string;
+  addresses: string[];
+  wifi: boolean;
+  lan: boolean;
+};
 type Config = {
   enabled: boolean;
   backend: 'tcp' | 'vsock';
   port_mode: 'random' | 'fixed';
   fixed_port: number;
   mdns_enabled: boolean;
+  interfaces: string[];
   private_pts: boolean;
   allow_adb_root: boolean;
 };
@@ -28,6 +35,7 @@ type Status = {
   hosts: Host[];
   connections: number;
   endpoints: string[];
+  interfaces?: InterfaceInfo[];
   pairing: null | { code: string; expires_at: number; failures: number; endpoints: string[] };
 };
 type Log = { time: number; message: string };
@@ -55,6 +63,9 @@ let busy = false;
 let polling = false;
 let unavailable = false;
 let hostSignature = '';
+let interfacesSignature = '';
+let selectedInterfaces = new Set<string>();
+let interfacesTouched = false;
 let logs: Log[] | undefined;
 let lastNotice: { key: MessageKey; error: boolean; detail?: string } | undefined;
 
@@ -106,13 +117,17 @@ async function rpc<T>(request: object): Promise<T> {
   }
   return reply.data as T;
 }
-async function action(request: object) {
+async function action(request: { op: string; [key: string]: unknown }) {
   if (busy) return;
   busy = true;
   get<HTMLButtonElement>('save').disabled = true;
   try {
     const status = await rpc<Status>(request);
     unavailable = false;
+    if (request.op === 'configure') {
+      interfacesTouched = false;
+      selectedInterfaces = new Set(status.config.interfaces ?? []);
+    }
     render(status);
     notice('updated');
   } catch (error) {
@@ -163,6 +178,94 @@ function commands(id: string, addresses: string[], verb: string) {
     parent.append(row);
   }
 }
+function renderInterfaces(status: Status) {
+  const saved = status.config.interfaces ?? [];
+  const active = status.interfaces ?? [];
+  const byName = new Map(active.map((info) => [info.name, info]));
+  const items: Array<{ name: string; addresses: string[]; wifi: boolean; active: boolean }> =
+    active.map((info) => ({
+      name: info.name,
+      addresses: info.addresses,
+      wifi: info.wifi,
+      active: true,
+    }));
+  const offline = [...new Set([...saved, ...(interfacesTouched ? selectedInterfaces : [])])]
+    .filter((name) => !byName.has(name))
+    .sort();
+  for (const name of offline) {
+    items.push({ name, addresses: [], wifi: false, active: false });
+  }
+  const checkedFor = (item: { name: string; wifi: boolean }) =>
+    interfacesTouched
+      ? selectedInterfaces.has(item.name)
+      : saved.length > 0
+        ? saved.includes(item.name)
+        : item.wifi;
+  const selectedCount = interfacesTouched ? selectedInterfaces.size : saved.length;
+  get('interfaces-mode').textContent =
+    selectedCount === 0 ? t('interfaces_auto') : t('interfaces_selected', { count: selectedCount });
+  const signature = JSON.stringify([
+    locale,
+    items.map((item) => [item.name, item.addresses, item.wifi, item.active]),
+  ]);
+  const container = get('interfaces');
+  if (signature === interfacesSignature) {
+    container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((input) => {
+      const name = input.dataset.interface || '';
+      const info = byName.get(name);
+      input.checked = checkedFor({ name, wifi: info?.wifi ?? false });
+    });
+    return;
+  }
+  interfacesSignature = signature;
+  container.replaceChildren();
+  if (!items.length) {
+    const empty = document.createElement('p');
+    empty.className = 'muted';
+    empty.textContent = t('no_interfaces');
+    container.append(empty);
+    return;
+  }
+  for (const item of items) {
+    const row = document.createElement('label');
+    row.className = 'interface-item';
+    const detail = document.createElement('span');
+    const head = document.createElement('span');
+    head.className = 'interface-name';
+    const name = document.createElement('code');
+    name.textContent = item.name;
+    head.append(name);
+    if (item.wifi) {
+      const tag = document.createElement('span');
+      tag.className = 'interface-tag';
+      tag.textContent = 'Wi-Fi';
+      head.append(tag);
+    }
+    const sub = document.createElement('small');
+    sub.textContent = item.active ? item.addresses.join(', ') : t('interface_unavailable');
+    detail.append(head, sub);
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.dataset.interface = item.name;
+    input.checked = checkedFor(item);
+    input.addEventListener('change', () => {
+      if (!interfacesTouched) {
+        const currentSaved = current?.config.interfaces ?? [];
+        selectedInterfaces = new Set(
+          currentSaved.length > 0
+            ? currentSaved
+            : (current?.interfaces ?? []).filter((iface) => iface.wifi).map((iface) => iface.name),
+        );
+        interfacesTouched = true;
+      }
+      if (input.checked) selectedInterfaces.add(item.name);
+      else selectedInterfaces.delete(item.name);
+      if (current) renderInterfaces(current);
+    });
+    row.append(detail, input);
+    container.append(row);
+  }
+}
 function render(status: Status) {
   const enabledChanged = current?.config.enabled !== status.config.enabled;
   current = status;
@@ -209,6 +312,7 @@ function render(status: Status) {
   } else if (enabledChanged) {
     get<HTMLInputElement>('enabled').checked = status.config.enabled;
   }
+  renderInterfaces(status);
   const signature = JSON.stringify([locale, status.hosts]);
   if (signature !== hostSignature) {
     hostSignature = signature;
@@ -277,6 +381,8 @@ function populate(config: Config) {
   get<HTMLSelectElement>('port-mode').value = config.port_mode;
   get<HTMLInputElement>('fixed-port').value = String(config.fixed_port);
   get<HTMLInputElement>('mdns-enabled').checked = config.mdns_enabled;
+  interfacesTouched = false;
+  selectedInterfaces = new Set(config.interfaces ?? []);
   get<HTMLInputElement>('private-pts').checked = config.private_pts;
   get<HTMLInputElement>('allow-adb-root').checked = config.allow_adb_root;
   backendFields();
@@ -320,6 +426,9 @@ get('settings').addEventListener('submit', (event) => {
     port_mode: get<HTMLSelectElement>('port-mode').value as Config['port_mode'],
     fixed_port: port,
     mdns_enabled: get<HTMLInputElement>('mdns-enabled').checked,
+    interfaces: interfacesTouched
+      ? [...selectedInterfaces].sort()
+      : [...(current?.config.interfaces ?? [])],
     private_pts: get<HTMLInputElement>('private-pts').checked,
     allow_adb_root: get<HTMLInputElement>('allow-adb-root').checked,
   };

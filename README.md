@@ -9,7 +9,7 @@ System adbd and its existing authorizations are left untouched.
 
 - TLS-encrypted ADB connections. TCP uses six-digit pairing codes. In vsock mode the VM host can connect with any ADB key, without pairing.
 - Shell access, file transfers, app installation and removal, logs, reboot, and forward/reverse port forwarding.
-- Wi-Fi, hotspots and Ethernet over IPv4. Cellular and VPN interfaces are excluded.
+- Wi-Fi over IPv4 by default, with optional per-interface binding in the WebUI (including Ethernet, VPN and cellular interfaces).
 - Both backends pause while system USB or wireless debugging is enabled, then resume after debugging is disabled and system adbd has stopped. vsock operates independently of Wi-Fi, Ethernet and IP addresses.
 - Starts during `post-fs-data`, with a detached watchdog that keeps the boot sequence moving.
 - Session preservation during framework-only soft restarts, while the daemon and transport remain alive.
@@ -45,7 +45,8 @@ Use the WebUI to configure:
 - **Backend:** `tcp` by default, or `vsock`. Existing configurations select TCP. Switching backend disconnects sessions and closes pairing.
 
 - **Connection port (TCP):** Random by default, or a fixed port from `1024–65535`. An occupied fixed port is reported as an error. vsock always uses port `5555`.
-- **Enable mDNS (TCP):** On by default. Advertises connection and pairing services for automatic discovery. When disabled, use the commands in the WebUI to pair and connect manually. Changing this setting restarts TCP sessions. The port and mDNS controls are hidden for vsock; their saved values apply when switching back to TCP.
+- **Enable mDNS (TCP):** On by default. Advertises connection and pairing services on LAN interfaces for automatic discovery. Interfaces that reject multicast are skipped without stopping TCP startup. When disabled, use the commands in the WebUI to pair and connect manually. Changing this setting restarts TCP sessions.
+- **Network interfaces (TCP):** Automatically binds active Wi-Fi IPv4 interfaces by default. Select specific device interfaces (such as Ethernet, VPN or cellular interfaces) in the WebUI to bind those interfaces instead; unchecking all returns to automatic Wi-Fi matching. Each bound interface uses per-interface socket binding and ingress filtering. The port, mDNS and interface controls are hidden for vsock; their saved values apply when switching back to TCP.
 - **Allow adb root:** Off by default. When enabled, `adb root` selects root permissions for new services across all connections; `adb unroot` selects shell permissions. TLS connections stay open, and running services keep their existing permissions. A service restart restores shell mode.
 - **Private PTY:** Off by default. New terminal sessions allocate their PTY in a separate devpts instance while the shell keeps its original mount namespace. Changing the setting affects new terminals only. Use existing terminal descriptors or `/dev/tty` to reopen the terminal; the pathname returned by `tty` may be absent or refer to another terminal in the shell's mount view.
 - **Paired computers (TCP):** Revoking a computer disconnects it immediately. It must pair again to reconnect.

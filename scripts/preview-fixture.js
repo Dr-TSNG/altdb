@@ -10,10 +10,17 @@ const fixture = {
         port_mode: 'random',
         fixed_port: 5555,
         mdns_enabled: true,
+        interfaces: [],
         private_pts: false,
         allow_adb_root: false,
     },
     endpoints: ['192.168.31.24:37219'],
+    interfaces: [
+        { name: 'wlan0', addresses: ['192.168.31.24'], wifi: true, lan: true },
+        { name: 'eth0', addresses: ['192.168.31.40'], wifi: false, lan: true },
+        { name: 'rmnet_data0', addresses: ['10.24.0.15'], wifi: false, lan: false },
+        { name: 'tun0', addresses: ['100.64.0.5'], wifi: false, lan: false },
+    ],
     pairing: null,
     hosts: [
         {
@@ -54,6 +61,21 @@ window.ksu = {
             fixture.config = request.config;
             fixture.state = request.config.enabled ? 'running' : 'disabled';
             fixture.reason = request.config.enabled ? '' : 'Disabled in settings';
+            const selected = request.config.interfaces || [];
+            fixture.endpoints = !request.config.enabled
+                ? []
+                : request.config.backend === 'vsock'
+                  ? ['vsock:3:5555']
+                  : fixture.interfaces
+                        .filter((iface) =>
+                            selected.length ? selected.includes(iface.name) : iface.wifi,
+                        )
+                        .flatMap((iface) =>
+                            iface.addresses.map(
+                                (addr) =>
+                                    `${addr}:${request.config.port_mode === 'fixed' ? request.config.fixed_port : 37219}`,
+                            ),
+                        );
         }
         if (request.op === 'revoke')
             fixture.hosts = fixture.hosts.filter((h) => h.fingerprint !== request.fingerprint);

@@ -61,7 +61,7 @@ SYNC 子进程按 shell/root 权限访问文件。路径最长 1024 字节，DAT
 
 `Config.backend` 在 `tcp` 与 `vsock` 间选择，缺省为 TCP。`socket.rs` 封装监听与字节流，TLS、SPAKE2 和 ADB 流复用层使用同一套实现。TCP 的 NODELAY、keepalive 与 USER_TIMEOUT 只用于 TCP socket。root 创建监听后通过 SCM_RIGHTS 交给降权 worker；SELinux 对继承的 vsock socket 单独授予收发、accept、选项和关闭权限。
 
-vsock 绑定 CID_ANY，向状态接口报告 `/dev/vsock` 查询到的客体 CID 和实际端口；仅接受宿主 CID 2 在端口 5555 建立连接。宿主使用自己的 ADB 密钥直接完成 TLS 握手，配对记录只在 TCP 模式生效。该后端跳过网卡枚举和 mDNS。TCP 的端口及 mDNS 配置仍持久化，在 vsock 模式下隐藏；改变这些配置不会重建 vsock listener 或 worker。
+vsock 绑定 CID_ANY，向状态接口报告 `/dev/vsock` 查询到的客体 CID 和实际端口；仅接受宿主 CID 2 在端口 5555 建立连接。宿主使用自己的 ADB 密钥直接完成 TLS 握手，配对记录只在 TCP 模式生效。该后端跳过网卡枚举和 mDNS。TCP 的端口、网卡及 mDNS 配置仍持久化，在 vsock 模式下隐藏；改变这些配置不会重建 vsock listener 或 worker。
 
 TCP 与 vsock 共用原生调试检查：USB / 无线调试开启，或系统 adbd 仍在运行时，关闭配对、连接、转发和监听；确认调试关闭且 adbd 停止后，才以 shell 权限恢复。设置不可读时的暂停和已运行连接的有限宽限也保持一致。`post-fs-data` 提前启动管理进程和控制接口；首次调试状态尚不能确认时，传输保持暂停。vsock 只在检查通过后跳过网卡发现，直接创建 AF_VSOCK 监听。
 
@@ -69,9 +69,9 @@ TCP 与 vsock 共用原生调试检查：USB / 无线调试开启，或系统 ad
 
 ADB 连接启用 TCP keepalive（空闲 30 秒后探测、间隔 10 秒、三次未响应）及 60 秒 TCP_USER_TIMEOUT，清理网络突然中断或电脑离线后遗留的连接；正常空闲连接由 TCP 自动应答，不因没有 ADB 命令而断开。网络主循环统一回收退出的连接线程并通知管理进程清理计数和会话，覆盖认证回执失败等提前返回路径。
 
-接口由 getifaddrs 和 sysfs 类型、无线/物理设备信息筛选；只接受 IPv4，TCP 绑定具体地址和 SO_BINDTODEVICE。所有接口在同一启动周期使用相同通信端口，mDNS 仅发布 A 地址记录。新建监听失败时全部回滚。
+接口由 getifaddrs 和 sysfs 类型、无线/物理设备信息枚举；只接受 IPv4。`Config.interfaces` 为空时默认自动匹配 Wi-Fi 接口（无线/热点）；配置具体网卡名后按所选网卡匹配（允许以太网、VPN、蜂窝等已启用 IPv4 的接口），并在状态接口返回当前设备可用的 IPv4 网卡列表。TCP 始终按匹配接口逐个绑定具体 IPv4 地址、设置 `SO_BINDTODEVICE` 并附加 `ifindex` ingress 过滤。所有接口在同一启动周期使用相同通信端口，mDNS 仅发布 A 地址记录。新建监听失败时全部回滚。
 
-mDNS 监听按获准接口绑定 IPv4 UDP 5353，发布 `_adb-tls-connect._tcp` / `_adb-tls-pairing._tcp`、SRV、TXT、A；名称为持久 GUID。支持有界 DNS 压缩指针解析、周期公告、查询回应和 TTL 0 撤销。跨厂商 mDNS / 多网卡和电脑自动连接仍需实机互操作验收。
+mDNS 监听仅在已绑定的局域网接口（Wi-Fi 与物理以太网）上绑定 IPv4 UDP 5353，跳过不支持或加入组播失败的接口而不阻断 TCP 服务启动；发布 `_adb-tls-connect._tcp` / `_adb-tls-pairing._tcp`、SRV、TXT、A，名称为持久 GUID。支持有界 DNS 压缩指针解析、周期公告、查询回应和 TTL 0 撤销。跨厂商 mDNS / 多网卡和电脑自动连接仍需实机互操作验收。
 
 属性变化通过 Android property wait 通知主循环，并有 250 ms 兜底检查。独立检查线程每次检查完成后三秒重新读取全局调试设置和 /proc 中实际 adbd 进程；系统命令限时两秒，避免阻塞管理进程的认证、启动服务和 CLI。首次结果尚未就绪、读取失败或最近结果超过六秒时暂停。未启动过的 adbd 可能没有 `init.svc.adbd` 属性，此时只有设置读取成功、调试开关未开启且进程检查无 adbd 才能运行；明确的 running/restarting/stopping 或 USB/无线开启仍立即触发暂停。残留 TCP 端口属性不单独构成冲突。
 

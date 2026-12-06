@@ -121,6 +121,7 @@ impl Daemon {
                 "endpoints": window.endpoints.iter().map(Endpoint::display).collect::<Vec<_>>(),
             })
         });
+        let interfaces = network::interfaces(self.test).unwrap_or_default();
         json!({
             "version": env!("CARGO_PKG_VERSION"),
             "state": self.state,
@@ -130,6 +131,7 @@ impl Daemon {
             "hosts": self.store.hosts,
             "connections": self.transports.len(),
             "endpoints": endpoints,
+            "interfaces": interfaces,
             "pairing": pairing,
             "pairing_required": self.store.config.backend == Backend::Tcp,
         })
@@ -236,7 +238,7 @@ impl Daemon {
                 .iter()
                 .filter_map(|e| e.tcp().cloned())
                 .collect::<Vec<_>>();
-            mdns::sockets(&tcp, self.test)?
+            mdns::sockets(&tcp, self.test)
         } else {
             (vec![], vec![])
         };
@@ -310,6 +312,8 @@ impl Daemon {
                 let previous = self.store.config.clone();
                 self.store.configure(config)?;
                 if self.store.config.endpoints_changed(&previous) {
+                    self.failures = 0;
+                    self.retry_at = Instant::now();
                     self.stop(
                         "disabled",
                         "Configuration updated; checking startup conditions",
@@ -747,9 +751,14 @@ pub fn run(path: &Path, test: bool) -> Result<()> {
                         && Instant::now() >= d.retry_at
                     {
                         network_check = Instant::now();
-                        match network::discover(test) {
+                        match network::discover(&d.store.config.interfaces, test) {
                             Ok(addresses) if addresses.is_empty() => {
-                                d.stop("waiting_network", "Waiting for Wi-Fi, hotspot or Ethernet")
+                                let reason = if d.store.config.interfaces.is_empty() {
+                                    "Waiting for Wi-Fi"
+                                } else {
+                                    "Waiting for selected network interfaces"
+                                };
+                                d.stop("waiting_network", reason)
                             }
                             Ok(addresses) => {
                                 let changed = d.bundle.as_ref().is_none_or(|b| {
@@ -766,7 +775,7 @@ pub fn run(path: &Path, test: bool) -> Result<()> {
                                 if changed {
                                     d.stop("starting", "Network changed; starting service");
                                     if d.start(&addresses).is_err() {
-                                        let reason = "Cannot bind port or publish mDNS; check port availability and interface permissions";
+                                        let reason = "Cannot bind port; check port availability and interface permissions";
                                         d.stop("error", reason);
                                     }
                                 }

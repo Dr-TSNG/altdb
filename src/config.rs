@@ -1,13 +1,23 @@
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 pub const MIN_KSU: u32 = 32525;
 pub const DATA_DIR: &str = "/data/adb/altdb";
 pub const MAX_HOSTS: usize = 32;
+pub const MAX_INTERFACES: usize = 32;
 pub const MAX_TRANSPORTS: usize = 8;
 pub const MAX_STREAMS: usize = 64;
 pub const PAIR_SECONDS: u64 = 300;
 pub const MAX_PAIR_FAILURES: u32 = 10;
+
+pub fn valid_interface_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 15
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -35,6 +45,8 @@ pub struct Config {
     #[serde(default = "default_mdns_enabled")]
     pub mdns_enabled: bool,
     #[serde(default)]
+    pub interfaces: Vec<String>,
+    #[serde(default)]
     pub private_pts: bool,
     pub allow_adb_root: bool,
 }
@@ -51,6 +63,7 @@ impl Default for Config {
             port_mode: PortMode::Random,
             fixed_port: 5555,
             mdns_enabled: true,
+            interfaces: vec![],
             private_pts: false,
             allow_adb_root: false,
         }
@@ -62,16 +75,33 @@ impl Config {
         self.backend == Backend::Tcp && self.mdns_enabled
     }
 
+    pub fn normalize(&mut self) {
+        self.interfaces.sort();
+        self.interfaces.dedup();
+    }
+
+    fn interface_set(&self) -> BTreeSet<&str> {
+        self.interfaces.iter().map(String::as_str).collect()
+    }
+
     pub fn endpoints_changed(&self, previous: &Self) -> bool {
         self.backend != previous.backend
             || self.enabled != previous.enabled
             || self.port() != previous.port()
             || self.mdns() != previous.mdns()
+            || (self.backend == Backend::Tcp && self.interface_set() != previous.interface_set())
     }
 
     pub fn validate(&self) -> Result<()> {
         if self.backend == Backend::Tcp {
             ensure!(self.fixed_port >= 1024, "fixed port must be 1024–65535");
+        }
+        ensure!(
+            self.interfaces.len() <= MAX_INTERFACES,
+            "too many configured interfaces"
+        );
+        for name in &self.interfaces {
+            ensure!(valid_interface_name(name), "invalid network interface name");
         }
         Ok(())
     }
@@ -149,5 +179,43 @@ mod tests {
         assert!(!updated.endpoints_changed(&previous));
         let saved = serde_json::to_string(&updated).unwrap();
         assert_eq!(serde_json::from_str::<Config>(&saved).unwrap(), updated);
+    }
+
+    #[test]
+    fn interface_config_validation_and_endpoint_change() {
+        let mut c = Config {
+            interfaces: vec!["tun0".into(), "wlan0".into(), "tun0".into()],
+            ..Config::default()
+        };
+        assert!(c.validate().is_ok());
+        assert!(c.endpoints_changed(&Config::default()));
+        let mut normalized = c.clone();
+        normalized.normalize();
+        assert_eq!(normalized.interfaces, vec!["tun0", "wlan0"]);
+        assert!(!normalized.endpoints_changed(&c));
+
+        let vsock_prev = Config {
+            backend: Backend::Vsock,
+            ..Config::default()
+        };
+        let vsock_next = Config {
+            interfaces: vec!["tun0".into()],
+            ..vsock_prev.clone()
+        };
+        assert!(!vsock_next.endpoints_changed(&vsock_prev));
+
+        for invalid in [
+            "",
+            "../etc",
+            "wlan0/foo",
+            "wlan 0",
+            "a.b",
+            "0123456789abcdef",
+        ] {
+            c.interfaces = vec![invalid.into()];
+            assert!(c.validate().is_err(), "{invalid}");
+        }
+        c.interfaces = (0..=MAX_INTERFACES).map(|i| format!("eth{i}")).collect();
+        assert!(c.validate().is_err());
     }
 }
