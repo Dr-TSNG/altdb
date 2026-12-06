@@ -13,168 +13,362 @@
   </head>
   <body>
     <main>
-      <header>
-        <div>
-          <p class="eyebrow" data-i18n="eyebrow">WIRELESS DEBUGGING</p>
-          <h1>altdb<span class="dot">.</span></h1>
+      <header class="topbar">
+        <div class="brand-row">
+          <h1>altdb</h1>
+          <span id="version" class="version-pill" hidden></span>
         </div>
-        <div class="header-tools">
-          <span id="state" class="badge" data-i18n="connecting">Connecting</span>
-          <label class="language"
-            ><span data-i18n="language">Language</span
-            ><select id="language">
-              <option value="auto" data-i18n="language_auto">System</option>
-              <option value="en">English</option>
-              <option value="zh-CN">简体中文</option>
-            </select></label
+        <div id="lang-dropdown" class="dropdown">
+          <button
+            id="lang-trigger"
+            class="dropdown-trigger"
+            type="button"
+            aria-haspopup="listbox"
+            aria-expanded="false"
+            aria-controls="lang-menu"
+            aria-label="Language"
+            data-i18n-aria-label="language"
           >
+            <svg
+              class="icon-globe"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="10" />
+              <path d="M2 12h20" />
+              <path
+                d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"
+              />
+            </svg>
+            <span id="lang-label" data-i18n="language_auto">System</span>
+            <svg
+              class="icon-chevron"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+          <div id="lang-menu" class="dropdown-menu" role="listbox" hidden>
+            <button
+              type="button"
+              class="dropdown-option"
+              role="option"
+              data-lang="auto"
+              aria-selected="true"
+            >
+              <span data-i18n="language_auto">System</span>
+              <svg
+                class="option-check"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M20 6 9 17l-5-5" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="dropdown-option"
+              role="option"
+              data-lang="en"
+              aria-selected="false"
+            >
+              <span>English</span>
+              <svg
+                class="option-check"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M20 6 9 17l-5-5" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="dropdown-option"
+              role="option"
+              data-lang="zh-CN"
+              aria-selected="false"
+            >
+              <span>简体中文</span>
+              <svg
+                class="option-check"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M20 6 9 17l-5-5" />
+              </svg>
+            </button>
+          </div>
         </div>
       </header>
-      <div id="notice" role="status" aria-live="polite" hidden></div>
-      <section class="card connection">
-        <div class="section-title">
-          <h2 data-i18n="connection_title">Device connection</h2>
-          <span id="identity" class="badge subtle">shell</span>
-        </div>
-        <p id="reason" class="muted" data-i18n="reading_status">Reading service status…</p>
-        <div id="endpoints" class="commands"></div>
-        <p id="connection-hint" class="hint" data-i18n="connection_hint">
-          Paired computers can discover this device or use the commands above.
-        </p>
-        <div class="metrics">
-          <span
-            ><b id="connections">0</b> <span data-i18n="connections">Active connections</span></span
-          ><span id="paired-count"
-            ><b id="host-count">0</b> <span data-i18n="host_count">Paired computers</span></span
+
+      <div id="banner" class="banner" role="alert" hidden>
+        <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="12" r="10" />
+          <path d="M12 8v4" />
+          <path d="M12 16h.01" />
+        </svg>
+        <span id="banner-text"></span>
+        <button
+          id="banner-close"
+          class="banner-close"
+          type="button"
+          aria-label="Dismiss"
+          data-i18n-aria-label="dismiss"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
           >
+            <path d="M18 6 6 18" />
+            <path d="m6 6 12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <section id="hero-card" class="card hero" data-state="starting">
+        <div class="hero-top">
+          <div class="status-group">
+            <span id="state-pill" class="status-pill" data-tone="starting">
+              <span class="status-dot" aria-hidden="true"></span>
+              <span id="state" data-i18n="connecting">Connecting</span>
+            </span>
+            <span id="identity" class="pill mono">shell</span>
+            <span id="backend-badge" class="pill mono">TCP</span>
+          </div>
+          <input
+            id="enabled"
+            class="switch"
+            type="checkbox"
+            role="switch"
+            aria-label="Enable altdb"
+            data-i18n-aria-label="enable"
+          />
+        </div>
+        <p id="reason" class="status-reason" hidden></p>
+        <div id="endpoints" class="commands"></div>
+        <div class="metrics">
+          <div class="metric">
+            <span id="connections" class="metric-value">0</span>
+            <span class="metric-label" data-i18n="connections">Active sessions</span>
+          </div>
+          <div id="paired-count" class="metric">
+            <span id="host-count" class="metric-value">0</span>
+            <span class="metric-label" data-i18n="host_count">Paired computers</span>
+          </div>
         </div>
       </section>
+
       <section class="card" id="pair-card">
-        <div class="section-title">
+        <div class="card-header">
           <h2 data-i18n="pair_title">Pair a computer</h2>
-          <span id="pair-time" class="muted" data-i18n="pair_manual">Open manually</span>
+          <span id="pair-time" class="pill mono" data-i18n="pair_manual">Closed</span>
         </div>
-        <p class="muted" data-i18n="pair_instructions">
-          Run the pairing command on your computer, then enter the six-digit code below.
-        </p>
-        <div id="pair-panel" hidden>
-          <div
-            id="pair-code"
-            class="pair-code"
+        <div id="pair-panel" class="pair-panel" hidden>
+          <button
+            id="pair-code-btn"
+            class="pair-code-box"
+            type="button"
             aria-label="Pairing code"
             data-i18n-aria-label="pair_code"
-          ></div>
+          >
+            <div id="pair-code" class="pair-digits"></div>
+          </button>
+          <progress id="pair-progress" class="pair-progress" value="300" max="300"></progress>
           <div id="pair-endpoints" class="commands"></div>
         </div>
-        <button id="pair-toggle" class="primary" data-i18n="pair_start" disabled>
+        <button
+          id="pair-toggle"
+          class="btn-primary btn-full"
+          type="button"
+          data-i18n="pair_start"
+          disabled
+        >
           Start pairing
         </button>
-        <p class="hint" data-i18n="pair_hint">
-          Valid for five minutes. Closes after one successful pairing.
-        </p>
       </section>
+
       <section class="card">
-        <h2 data-i18n="settings">Service settings</h2>
+        <div class="card-header">
+          <h2 data-i18n="settings">Settings</h2>
+          <span id="unsaved-pill" class="pill warn" data-i18n="unsaved" hidden>Unsaved</span>
+        </div>
         <form id="settings" novalidate>
-          <label class="toggle"
-            ><span
-              ><strong data-i18n="enable">Enable altdb</strong
-              ><small id="enable-hint" data-i18n="enable_hint"
-                >Pauses while system debugging is enabled and resumes when it is off</small
-              ></span
-            ><input id="enabled" type="checkbox" role="switch"
-          /></label>
-          <div class="field">
-            <label for="backend" data-i18n="backend">Backend</label>
-            <select id="backend">
-              <option value="tcp">TCP</option>
-              <option value="vsock">vsock</option>
-            </select>
-          </div>
-          <div id="tcp-settings">
-            <div class="field">
-              <label for="port-mode" data-i18n="port">Connection port</label
-              ><select id="port-mode">
-                <option value="random" data-i18n="port_random">Random port</option>
-                <option value="fixed" data-i18n="port_fixed">Fixed port</option>
-              </select>
-            </div>
-            <div id="fixed-field" class="field" hidden>
-              <label for="fixed-port" data-i18n="fixed_port">Port number</label
-              ><input
-                id="fixed-port"
-                type="number"
-                min="1024"
-                max="65535"
-                inputmode="numeric"
-                value="5555"
-                required
-              />
-            </div>
-            <p class="hint" data-i18n="port_hint">
-              Random ports change when the service restarts or recovers from a conflict.
-            </p>
-            <label class="toggle"
-              ><span
-                ><strong data-i18n="mdns">Enable mDNS</strong
-                ><small id="mdns-hint" data-i18n="mdns_hint"
-                  >Advertise connection and pairing services for automatic discovery</small
-                ></span
-              ><input id="mdns-enabled" type="checkbox" role="switch" checked
-            /></label>
-            <div class="interfaces-section">
-              <div class="interfaces-header">
-                <strong data-i18n="interfaces">Network interfaces</strong>
-                <span id="interfaces-mode" class="badge subtle" data-i18n="interfaces_auto"
-                  >Auto (Wi-Fi)</span
-                >
+          <div class="settings-group">
+            <div class="setting-row">
+              <strong data-i18n="backend">Backend</strong>
+              <div
+                id="backend-group"
+                class="segmented"
+                role="group"
+                aria-label="Backend"
+                data-i18n-aria-label="backend"
+              >
+                <button type="button" data-backend="tcp" aria-pressed="true">TCP</button>
+                <button type="button" data-backend="vsock" aria-pressed="false">vsock</button>
               </div>
-              <div id="interfaces" class="interfaces-list"></div>
-              <p class="hint" data-i18n="interfaces_hint">
-                Defaults to Wi-Fi interfaces when none are selected. mDNS only runs on LAN
-                interfaces.
-              </p>
+            </div>
+
+            <div id="tcp-settings">
+              <div class="setting-row">
+                <strong data-i18n="port">Connection port</strong>
+                <div
+                  id="port-mode-group"
+                  class="segmented"
+                  role="group"
+                  aria-label="Connection port"
+                  data-i18n-aria-label="port"
+                >
+                  <button
+                    type="button"
+                    data-port-mode="random"
+                    aria-pressed="true"
+                    data-i18n="port_random"
+                  >
+                    Random
+                  </button>
+                  <button
+                    type="button"
+                    data-port-mode="fixed"
+                    aria-pressed="false"
+                    data-i18n="port_fixed"
+                  >
+                    Fixed
+                  </button>
+                </div>
+              </div>
+
+              <div id="fixed-field" class="setting-row" hidden>
+                <label for="fixed-port"><strong data-i18n="fixed_port">Port number</strong></label>
+                <input
+                  id="fixed-port"
+                  class="port-input"
+                  type="number"
+                  min="1024"
+                  max="65535"
+                  inputmode="numeric"
+                  placeholder="1024–65535"
+                  value="5555"
+                  required
+                />
+              </div>
+
+              <label class="setting-row">
+                <strong data-i18n="mdns">mDNS discovery</strong>
+                <input id="mdns-enabled" class="switch" type="checkbox" role="switch" checked />
+              </label>
+
+              <div class="interfaces-block">
+                <div class="interfaces-head">
+                  <div class="interfaces-head-left">
+                    <strong data-i18n="interfaces">Network interfaces</strong>
+                    <span id="interfaces-mode" class="pill" data-i18n="interfaces_auto"
+                      >Auto (Wi-Fi)</span
+                    >
+                  </div>
+                  <button
+                    id="interfaces-reset"
+                    class="btn-ghost"
+                    type="button"
+                    data-i18n="interfaces_reset"
+                    hidden
+                  >
+                    Auto
+                  </button>
+                </div>
+                <div id="interfaces" class="interfaces-list"></div>
+              </div>
+            </div>
+
+            <label class="setting-row">
+              <strong data-i18n="adb_root">Allow adb root</strong>
+              <input id="allow-adb-root" class="switch" type="checkbox" role="switch" />
+            </label>
+
+            <label class="setting-row">
+              <strong data-i18n="private_pts">Private PTY</strong>
+              <input id="private-pts" class="switch" type="checkbox" role="switch" />
+            </label>
+          </div>
+
+          <div class="form-actions">
+            <div class="form-buttons">
+              <button id="discard" class="btn-secondary" type="button" data-i18n="discard" hidden>
+                Reset
+              </button>
+              <button id="save" class="btn-primary" type="submit" data-i18n="save" disabled>
+                Save
+              </button>
             </div>
           </div>
-          <label class="toggle"
-            ><span
-              ><strong data-i18n="adb_root">Allow adb root</strong
-              ><small data-i18n="adb_root_hint"
-                >Computers can use root for new services; existing sessions keep their
-                permissions</small
-              ></span
-            ><input id="allow-adb-root" type="checkbox" role="switch"
-          /></label>
-          <label class="toggle"
-            ><span
-              ><strong data-i18n="private_pts">Private PTY</strong
-              ><small data-i18n="private_pts_hint"
-                >Give new terminal sessions a separate PTY filesystem; existing sessions keep their
-                setting</small
-              ></span
-            ><input id="private-pts" type="checkbox" role="switch"
-          /></label>
-          <button id="save" class="primary" type="submit" data-i18n="save">Save settings</button>
         </form>
       </section>
+
       <section class="card" id="hosts-card">
-        <div class="section-title">
+        <div class="card-header">
           <h2 data-i18n="hosts">Paired computers</h2>
-          <span class="muted" data-i18n="local_auth">Device authorizations</span>
         </div>
-        <div id="hosts"><p class="muted" data-i18n="no_hosts">No paired computers</p></div>
+        <div id="hosts" class="hosts-list">
+          <p class="muted" data-i18n="no_hosts">No paired computers</p>
+        </div>
       </section>
+
       <section class="card">
-        <div class="section-title">
+        <div class="card-header">
           <h2 data-i18n="logs">Diagnostics</h2>
-          <button id="refresh-logs" class="quiet" data-i18n="refresh">Refresh</button>
+          <div class="header-actions">
+            <button id="copy-logs" class="btn-ghost" type="button" data-i18n="copy" hidden>
+              Copy
+            </button>
+            <button id="refresh-logs" class="btn-ghost" type="button" data-i18n="refresh">
+              Refresh
+            </button>
+          </div>
         </div>
-        <pre id="logs" data-i18n="logs_prompt">Refresh to view service events</pre>
+        <div id="logs" class="log-box">
+          <div class="log-empty" data-i18n="no_logs">No events</div>
+        </div>
       </section>
-      <footer>
-        altdb <span id="version">—</span> ·
-        <span data-i18n="footer">TLS-encrypted connections</span>
-      </footer>
     </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </body>
 </html>

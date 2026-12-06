@@ -1,5 +1,5 @@
 const fixture = {
-    version: '0.1.3',
+    version: '0.3.1',
     state: 'running',
     reason: '',
     root: false,
@@ -36,6 +36,19 @@ if (scenario === 'paused') {
     fixture.state = 'paused_native';
     fixture.reason = 'Native USB debugging is enabled';
     fixture.endpoints = [];
+} else if (scenario === 'vsock') {
+    fixture.config.backend = 'vsock';
+    fixture.endpoints = ['vsock:3:5555'];
+} else if (scenario === 'root') {
+    fixture.root = true;
+    fixture.config.allow_adb_root = true;
+} else if (scenario === 'pairing') {
+    fixture.pairing = {
+        code: '482917',
+        expires_at: Math.floor(Date.now() / 1000) + 234,
+        failures: 0,
+        endpoints: ['192.168.31.24:43981'],
+    };
 }
 window.ksu = {
     exec(command, options, callback) {
@@ -81,9 +94,9 @@ window.ksu = {
             fixture.hosts = fixture.hosts.filter((h) => h.fingerprint !== request.fingerprint);
         if (request.op === 'logs')
             data = [
-                { time: 1789254400, message: 'Paired host connected' },
                 { time: 1789254000, message: 'Service started' },
-                { time: 1789254000, message: 'Unknown diagnostic <script>literal text</script>' },
+                { time: 1789254120, message: 'Unknown diagnostic <script>literal text</script>' },
+                { time: 1789254400, message: 'Paired host connected' },
             ];
         setTimeout(() => window[callback](0, JSON.stringify({ ok: true, data }), ''), 30);
     },
