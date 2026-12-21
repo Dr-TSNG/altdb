@@ -1,5 +1,6 @@
 import { exec } from 'kernelsu';
 import {
+  buildPairingPrompt,
   languageStorageKey,
   preference,
   resolveLocale,
@@ -362,6 +363,57 @@ function renderCommands(id: string, addresses: string[], verb: string) {
   }
 }
 
+function renderPairPrompt(status: Status) {
+  const parent = get('pair-ai');
+  if (!status.pairing) {
+    parent.hidden = true;
+    parent.dataset.signature = '';
+    parent.replaceChildren();
+    return;
+  }
+  parent.hidden = false;
+  // Exclude the expiry time so polling does not rebuild the row every second.
+  const signature = JSON.stringify([
+    locale,
+    status.pairing.code,
+    status.pairing.endpoints,
+    status.endpoints,
+  ]);
+  if (parent.dataset.signature === signature) return;
+  parent.dataset.signature = signature;
+  parent.replaceChildren();
+  const row = document.createElement('div');
+  row.className = 'command ai-command';
+  const code = document.createElement('code');
+  code.className = 'ai-preview';
+  const prompt = buildPairingPrompt(status, locale);
+  code.textContent = prompt;
+  code.title = prompt;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'copy-btn';
+  setCopyButtonContent(button, false);
+  let resetTimer: number | undefined;
+  button.onclick = () => {
+    const latest = current ?? status;
+    void copyText(buildPairingPrompt(latest, locale)).then((ok) => {
+      if (ok) {
+        setCopyButtonContent(button, true);
+        showToast('ai_copied');
+        if (resetTimer !== undefined) window.clearTimeout(resetTimer);
+        resetTimer = window.setTimeout(() => {
+          setCopyButtonContent(button, false);
+          resetTimer = undefined;
+        }, 1500);
+      } else {
+        showToast('copy_failed', true);
+      }
+    });
+  };
+  row.append(code, button);
+  parent.append(row);
+}
+
 function renderPairDigits(code: string) {
   if (pairCodeRendered === code) return;
   pairCodeRendered = code;
@@ -671,6 +723,8 @@ function render(status: Status) {
     timePill.textContent = t('pair_manual');
     timePill.classList.remove('accent');
   }
+
+  renderPairPrompt(status);
 
   const pairToggle = get<HTMLButtonElement>('pair-toggle');
   pairToggle.textContent = t(status.pairing ? 'pair_stop' : 'pair_start');

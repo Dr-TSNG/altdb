@@ -445,6 +445,19 @@ main {
   user-select: all;
 }
 
+.command.ai-command {
+  border-color: var(--accent-border);
+  background: var(--accent-tint);
+}
+
+.command code.ai-preview {
+  font-family: var(--font-sans);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  user-select: none;
+}
+
 .copy-btn {
   display: inline-flex;
   align-items: center;

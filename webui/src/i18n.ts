@@ -64,6 +64,9 @@ const english = {
   revoke: 'Revoke',
   revoke_confirm: 'Confirm',
   invalid_port: 'Port must be 1024–65535',
+  ai_copied: 'AI prompt copied',
+  ai_prompt:
+    '[altdb wireless pairing] Connect to my phone over ADB. Pairing code: {code}; pair endpoint → connect endpoint: {rows}; window expires in {time}. Steps: adb pair <reachable pair endpoint> {code} → adb connect <matching connect endpoint> → adb devices. If none are reachable, forward the pairing and connection ports via EasyTier and use 127.0.0.1:<local port>; if the window expired, ask me to regenerate.',
 } as const;
 
 export type MessageKey = keyof typeof english;
@@ -138,6 +141,9 @@ export const messages = {
     revoke: '撤销',
     revoke_confirm: '确认撤销',
     invalid_port: '端口范围需为 1024–65535',
+    ai_copied: '已复制 AI 接入提示词',
+    ai_prompt:
+      '【altdb 无线调试接入】请用 ADB 无线连接我的手机。配对码：{code}；配对地址 → 连接地址：{rows}；配对窗口剩余 {time}。步骤：adb pair <可达配对地址> {code} → adb connect <对应连接地址> → adb devices 确认。若地址都不通，用 EasyTier 把配对端口和连接端口转发到本机后改连 127.0.0.1:<本地端口>；若窗口过期请直接告诉我重新生成。',
   } satisfies Record<MessageKey, string>,
 };
 
@@ -237,4 +243,38 @@ export function translateBackend(message: string, locale: Locale, depth = 0): st
     }
   }
   return message;
+}
+
+export type PairingPromptStatus = {
+  endpoints: string[];
+  pairing: null | { code: string; expires_at: number; endpoints: string[] };
+};
+
+function stripVsock(address: string): string {
+  return address.startsWith('vsock:') ? address.slice('vsock:'.length) : address;
+}
+
+function hostOf(address: string): string {
+  const index = address.lastIndexOf(':');
+  return index > 0 ? address.slice(0, index) : address;
+}
+
+export function buildPairingPrompt(
+  status: PairingPromptStatus,
+  locale: Locale,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): string {
+  const pairing = status.pairing;
+  if (!pairing) return '';
+  const left = Math.max(0, pairing.expires_at - nowSeconds);
+  const time = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  const connects = status.endpoints.map(stripVsock);
+  const rows = pairing.endpoints
+    .map(stripVsock)
+    .map((pair) => {
+      const match = connects.find((connect) => hostOf(connect) === hostOf(pair));
+      return match ? `${pair} → ${match}` : pair;
+    })
+    .join(locale === 'zh-CN' ? '；' : '; ');
+  return translate('ai_prompt', locale, { code: pairing.code, rows, time });
 }
