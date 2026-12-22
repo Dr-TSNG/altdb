@@ -18,11 +18,13 @@ type InterfaceInfo = {
 };
 type Config = {
   enabled: boolean;
-  backend: 'tcp' | 'vsock';
+  backend: 'tcp' | 'vsock' | 'unix';
   port_mode: 'random' | 'fixed';
   fixed_port: number;
   mdns_enabled: boolean;
   interfaces: string[];
+  unix_require_ancestor_pidns: boolean;
+  unix_peer_context: string | null;
   private_pts: boolean;
   allow_adb_root: boolean;
 };
@@ -234,6 +236,12 @@ function parsePort(): number | null {
   return Number.isInteger(value) && value >= 1024 && value <= 65535 ? value : null;
 }
 
+function parsePeerContext(): { value: string | null; valid: boolean } {
+  const raw = get<HTMLInputElement>('unix-peer-context').value.trim();
+  if (!raw) return { value: null, valid: true };
+  return { value: raw, valid: /^[A-Za-z0-9:_.,-]{1,255}$/.test(raw) };
+}
+
 function currentDraftInterfaces(): string[] {
   return interfacesTouched
     ? sortedUnique(selectedInterfaces)
@@ -251,6 +259,13 @@ function isDirty(): boolean {
   }
   if (get<HTMLInputElement>('mdns-enabled').checked !== saved.mdns_enabled) return true;
   if (!equalArrays(currentDraftInterfaces(), sortedUnique(saved.interfaces ?? []))) return true;
+  if (
+    get<HTMLInputElement>('unix-require-ancestor-pidns').checked !==
+    (saved.unix_require_ancestor_pidns ?? false)
+  ) {
+    return true;
+  }
+  if (parsePeerContext().value !== (saved.unix_peer_context ?? null)) return true;
   if (get<HTMLInputElement>('allow-adb-root').checked !== saved.allow_adb_root) return true;
   if (get<HTMLInputElement>('private-pts').checked !== saved.private_pts) return true;
   return false;
@@ -262,9 +277,14 @@ function updateFormState() {
   const portInvalid = draftBackend === 'tcp' && draftPortMode === 'fixed' && parsePort() === null;
   portInput.classList.toggle('invalid', portInvalid);
 
+  const contextInput = get<HTMLInputElement>('unix-peer-context');
+  const contextInvalid = draftBackend === 'unix' && !parsePeerContext().valid;
+  contextInput.classList.toggle('invalid', contextInvalid);
+
   get('unsaved-pill').hidden = !dirty;
   get('discard').hidden = !dirty;
-  get<HTMLButtonElement>('save').disabled = busy || unavailable || !dirty || portInvalid;
+  get<HTMLButtonElement>('save').disabled =
+    busy || unavailable || !dirty || portInvalid || contextInvalid;
 }
 
 function syncSegmented() {
@@ -274,9 +294,10 @@ function syncSegmented() {
   document.querySelectorAll<HTMLButtonElement>('#port-mode-group button').forEach((btn) => {
     btn.setAttribute('aria-pressed', String(btn.dataset.portMode === draftPortMode));
   });
-  const vsock = draftBackend === 'vsock';
-  get('tcp-settings').hidden = vsock;
-  get('fixed-field').hidden = vsock || draftPortMode !== 'fixed';
+  const tcp = draftBackend === 'tcp';
+  get('tcp-settings').hidden = !tcp;
+  get('fixed-field').hidden = !tcp || draftPortMode !== 'fixed';
+  get('unix-settings').hidden = draftBackend !== 'unix';
   updateFormState();
 }
 
@@ -288,6 +309,9 @@ function populate(config: Config) {
   get<HTMLInputElement>('mdns-enabled').checked = config.mdns_enabled;
   interfacesTouched = false;
   selectedInterfaces = new Set(config.interfaces ?? []);
+  get<HTMLInputElement>('unix-require-ancestor-pidns').checked =
+    config.unix_require_ancestor_pidns ?? false;
+  get<HTMLInputElement>('unix-peer-context').value = config.unix_peer_context ?? '';
   get<HTMLInputElement>('private-pts').checked = config.private_pts;
   get<HTMLInputElement>('allow-adb-root').checked = config.allow_adb_root;
   syncSegmented();
@@ -335,7 +359,10 @@ function renderCommands(id: string, addresses: string[], verb: string) {
     const row = document.createElement('div');
     row.className = 'command';
     const code = document.createElement('code');
-    const command = address.startsWith('vsock:') ? address : `adb ${verb} ${address}`;
+    const command =
+      address.startsWith('vsock:') || address.startsWith('unix:')
+        ? address
+        : `adb ${verb} ${address}`;
     code.textContent = command;
     const button = document.createElement('button');
     button.type = 'button';
@@ -616,16 +643,16 @@ function render(status: Status) {
     : stateNames[status.state]
       ? t(stateNames[status.state])
       : status.state;
-
   const identity = get('identity');
   identity.textContent = status.root ? 'root' : 'shell';
   identity.classList.toggle('warn', status.root);
   identity.hidden = false;
 
-  const vsock = status.config.backend === 'vsock';
+  const direct = status.config.backend !== 'tcp';
   const backendBadge = get('backend-badge');
-  backendBadge.textContent = vsock ? 'vsock' : 'TCP';
-  backendBadge.classList.toggle('info', vsock);
+  backendBadge.textContent =
+    status.config.backend === 'vsock' ? 'vsock' : status.config.backend === 'unix' ? 'Unix' : 'TCP';
+  backendBadge.classList.toggle('info', direct);
   backendBadge.hidden = false;
 
   const enabledSwitch = get<HTMLInputElement>('enabled');
@@ -645,12 +672,11 @@ function render(status: Status) {
 
   get('connections').textContent = String(status.connections);
   get('host-count').textContent = String(status.hosts.length);
-  get('paired-count').hidden = vsock;
-  get('pair-card').hidden = vsock;
-  get('hosts-card').hidden = vsock;
+  get('paired-count').hidden = direct;
+  get('pair-card').hidden = direct;
+  get('hosts-card').hidden = direct;
 
   renderCommands('endpoints', status.endpoints, 'connect');
-
   get('pair-panel').hidden = !status.pairing;
   if (status.pairing) {
     renderPairDigits(status.pairing.code);
@@ -786,7 +812,6 @@ function localize() {
   renderLogs();
   syncSegmented();
 }
-
 function selectLanguage(next: LanguagePreference) {
   choice = next;
   try {
@@ -854,7 +879,8 @@ get<HTMLInputElement>('enabled').addEventListener('change', () => {
 
 document.querySelectorAll<HTMLButtonElement>('#backend-group button').forEach((btn) => {
   btn.addEventListener('click', () => {
-    draftBackend = btn.dataset.backend === 'vsock' ? 'vsock' : 'tcp';
+    const next = btn.dataset.backend;
+    draftBackend = next === 'vsock' || next === 'unix' ? next : 'tcp';
     syncSegmented();
   });
 });
@@ -868,6 +894,8 @@ document.querySelectorAll<HTMLButtonElement>('#port-mode-group button').forEach(
 
 get('fixed-port').addEventListener('input', updateFormState);
 get('mdns-enabled').addEventListener('change', updateFormState);
+get('unix-require-ancestor-pidns').addEventListener('change', updateFormState);
+get('unix-peer-context').addEventListener('input', updateFormState);
 get('allow-adb-root').addEventListener('change', updateFormState);
 get('private-pts').addEventListener('change', updateFormState);
 
@@ -909,6 +937,13 @@ get('settings').addEventListener('submit', (event) => {
     }
     port = current.config.fixed_port ?? 5555;
   }
+  const peerContext = parsePeerContext();
+  if (!peerContext.valid) {
+    if (draftBackend === 'unix') {
+      showError('invalid_peer_context');
+      return;
+    }
+  }
   const config: Config = {
     enabled: current.config.enabled,
     backend: draftBackend,
@@ -916,6 +951,8 @@ get('settings').addEventListener('submit', (event) => {
     fixed_port: port,
     mdns_enabled: get<HTMLInputElement>('mdns-enabled').checked,
     interfaces: currentDraftInterfaces(),
+    unix_require_ancestor_pidns: get<HTMLInputElement>('unix-require-ancestor-pidns').checked,
+    unix_peer_context: peerContext.valid ? peerContext.value : current.config.unix_peer_context,
     private_pts: get<HTMLInputElement>('private-pts').checked,
     allow_adb_root: get<HTMLInputElement>('allow-adb-root').checked,
   };

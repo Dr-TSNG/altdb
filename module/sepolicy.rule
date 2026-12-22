@@ -8,7 +8,7 @@ type altdb_net domain
 allow altdb_net altdb_net process { fork sigchld }
 allow altdb_net altdb_net fd use
 allow altdb_net shell fd use
-allow altdb_net ksu unix_stream_socket { setopt ioctl shutdown }
+allow altdb_net ksu unix_stream_socket { setopt ioctl accept listen shutdown }
 allow altdb_net altdb_net unix_stream_socket { create read write getattr getopt setopt ioctl shutdown }
 allow altdb_net altdb_net tcp_socket { create read write getattr getopt setopt ioctl accept listen shutdown }
 allow altdb_net ksu tcp_socket { read write getattr getopt setopt ioctl accept listen shutdown }

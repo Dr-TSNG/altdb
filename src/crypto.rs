@@ -233,8 +233,9 @@ impl Tls {
         // Interactive traffic must not wait for a previous small TCP segment
         // to be acknowledged. This also covers the independent pairing socket.
         socket.nodelay()?;
-        // A vsock stream is only constructed after the listener verifies the host CID.
-        // A pairing stream establishes trust separately with TLS-bound SPAKE2.
+        // A vsock or Unix stream is only constructed after the listener verifies
+        // the peer transport credentials. A pairing stream establishes trust
+        // separately with TLS-bound SPAKE2.
         let pin_peer = !pairing && socket.backend() == Backend::Tcp;
         let allowed = if pin_peer { allowed } else { &[] };
         let mut keys = vec![];

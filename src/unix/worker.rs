@@ -137,6 +137,7 @@ pub fn run() -> Result<()> {
         endpoints,
         mdns,
         backend,
+        unix_policy,
         test,
     } = boot
     else {
@@ -153,7 +154,7 @@ pub fn run() -> Result<()> {
     let mdns_sockets: Vec<UdpSocket> = fds.drain(endpoints.len()..).map(Into::into).collect();
     let listeners: Vec<Listener> = fds
         .into_iter()
-        .map(|fd| Listener::new(fd, backend))
+        .map(|fd| Listener::new(fd, backend, unix_policy.clone(), test))
         .collect::<Result<_>>()?;
     let mut publisher = Mdns::new(
         mdns_sockets,
@@ -214,7 +215,7 @@ pub fn run() -> Result<()> {
                         code: Zeroizing::new(code),
                         listeners: fds
                             .into_iter()
-                            .map(|fd| Listener::new(fd, backend))
+                            .map(|fd| Listener::new(fd, backend, unix_policy.clone(), test))
                             .collect::<Result<_>>()?,
                         active: None,
                     });

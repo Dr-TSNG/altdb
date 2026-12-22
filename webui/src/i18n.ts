@@ -28,6 +28,8 @@ const english = {
   interfaces_reset: 'Auto',
   no_interfaces: 'No active IPv4 interfaces',
   interface_unavailable: 'Unavailable',
+  unix_ancestor_pidns: 'Require host PID namespace',
+  unix_peer_context: 'Peer SELinux context',
   private_pts: 'Private PTY',
   save: 'Save',
   hosts: 'Paired computers',
@@ -64,6 +66,7 @@ const english = {
   revoke: 'Revoke',
   revoke_confirm: 'Confirm',
   invalid_port: 'Port must be 1024–65535',
+  invalid_peer_context: 'Invalid SELinux peer context',
 } as const;
 
 export type MessageKey = keyof typeof english;
@@ -102,6 +105,8 @@ export const messages = {
     interfaces_reset: '恢复自动',
     no_interfaces: '无可用 IPv4 网卡',
     interface_unavailable: '不可用',
+    unix_ancestor_pidns: '要求宿主 PID 命名空间',
+    unix_peer_context: '对端 SELinux 上下文',
     private_pts: '独立 PTY',
     save: '保存',
     hosts: '已配对电脑',
@@ -138,6 +143,7 @@ export const messages = {
     revoke: '撤销',
     revoke_confirm: '确认撤销',
     invalid_port: '端口范围需为 1024–65535',
+    invalid_peer_context: 'SELinux 对端上下文格式无效',
   } satisfies Record<MessageKey, string>,
 };
 
@@ -181,7 +187,9 @@ export const backendMessages: Record<string, string> = {
   'Host authorization revoked': '主机授权已撤销',
   'Service stopped': '服务已停止',
   'VM host connected': '虚拟机宿主已连接',
+  'Unix peer connected': 'Unix 对端已连接',
   'The vsock host connects without pairing': 'vsock 宿主无需配对',
+  'The Unix peer connects without pairing': 'Unix 对端无需配对',
   'Paired host connected': '已配对主机已连接',
   'Host paired successfully': '主机配对成功',
   'Pairing authentication failed': '配对认证失败',
@@ -215,6 +223,7 @@ export const backendMessages: Record<string, string> = {
   'fixed port must be 1024–65535': '固定端口必须为 1024–65535',
   'too many configured interfaces': '配置的网卡数量过多',
   'invalid network interface name': '网卡名称无效',
+  'invalid SELinux peer context': 'SELinux 对端上下文格式无效',
   'pairing window closed': '配对窗口已关闭',
   'pairing window expired': '配对窗口已到期',
   'host is no longer authorized': '主机授权已被撤销',

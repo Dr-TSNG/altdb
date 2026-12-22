@@ -244,6 +244,35 @@
               >
                 <button type="button" data-backend="tcp" aria-pressed="true">TCP</button>
                 <button type="button" data-backend="vsock" aria-pressed="false">vsock</button>
+                <button type="button" data-backend="unix" aria-pressed="false">Unix</button>
+              </div>
+            </div>
+
+            <div id="unix-settings" hidden>
+              <label class="setting-row">
+                <strong data-i18n="unix_ancestor_pidns">Require host PID namespace</strong>
+                <input
+                  id="unix-require-ancestor-pidns"
+                  class="switch"
+                  type="checkbox"
+                  role="switch"
+                />
+              </label>
+
+              <div class="setting-row">
+                <label for="unix-peer-context"
+                  ><strong data-i18n="unix_peer_context">Peer SELinux context</strong></label
+                >
+                <input
+                  id="unix-peer-context"
+                  class="context-input"
+                  type="text"
+                  maxlength="255"
+                  autocomplete="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  placeholder="u:r:host_daemon:s0"
+                />
               </div>
             </div>
 

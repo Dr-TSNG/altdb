@@ -19,7 +19,7 @@ use std::{
             net::{UnixListener, UnixStream},
         },
     },
-    path::Path,
+    path::{Path, PathBuf},
     process::Child,
     time::{Duration, Instant},
 };
@@ -33,6 +33,15 @@ struct Bundle {
     listeners: Vec<OwnedFd>,
     mdns_specs: Vec<network::Endpoint>,
     mdns: Vec<std::net::UdpSocket>,
+    unix_socket: Option<PathBuf>,
+}
+
+impl Drop for Bundle {
+    fn drop(&mut self) {
+        if let Some(path) = self.unix_socket.take() {
+            let _ = fs::remove_file(path);
+        }
+    }
 }
 
 struct Worker {
@@ -217,6 +226,7 @@ impl Daemon {
             endpoints: bundle.endpoints.clone(),
             mdns: bundle.mdns_specs.clone(),
             backend: self.store.config.backend,
+            unix_policy: self.store.config.unix_policy(),
             test: self.test,
         };
         ipc::send(a.as_raw_fd(), &boot, &fds)?;
@@ -231,8 +241,13 @@ impl Daemon {
             self.store.config.backend,
             addresses,
             self.store.config.port(),
+            &self.store.path,
             self.test,
         )?;
+        let unix_socket = endpoints.iter().find_map(|endpoint| match endpoint {
+            Endpoint::Unix { path } => Some(PathBuf::from(path)),
+            Endpoint::Tcp(_) | Endpoint::Vsock { .. } => None,
+        });
         let (mdns_specs, mdns) = if self.store.config.mdns() {
             let tcp = endpoints
                 .iter()
@@ -247,6 +262,7 @@ impl Daemon {
             listeners,
             mdns_specs,
             mdns,
+            unix_socket,
         });
         self.start_worker()
     }
@@ -268,7 +284,11 @@ impl Daemon {
             Control::PairStart => {
                 ensure!(
                     self.store.config.backend == Backend::Tcp,
-                    "The vsock host connects without pairing"
+                    match self.store.config.backend {
+                        Backend::Vsock => "The vsock host connects without pairing",
+                        Backend::Unix => "The Unix peer connects without pairing",
+                        Backend::Tcp => unreachable!(),
+                    }
                 );
                 ensure!(self.state == "running", "Service is not running");
                 ensure!(
@@ -282,8 +302,13 @@ impl Daemon {
                     .iter()
                     .filter_map(|e| e.tcp().cloned())
                     .collect::<Vec<_>>();
-                let (endpoints, listeners) =
-                    socket::listeners(self.store.config.backend, &addresses, 0, self.test)?;
+                let (endpoints, listeners) = socket::listeners(
+                    self.store.config.backend,
+                    &addresses,
+                    0,
+                    &self.store.path,
+                    self.test,
+                )?;
                 let code = crate::crypto::pairing_code()?;
                 self.epoch += 1;
                 self.send(
@@ -333,7 +358,7 @@ impl Daemon {
             Control::Revoke { fingerprint } => {
                 self.store.revoke(&fingerprint)?;
                 // Pairing records authorize TCP sessions only.
-                if self.store.config.backend == Backend::Vsock {
+                if self.store.config.backend != Backend::Tcp {
                     return Ok(self.status());
                 }
                 let ids: Vec<_> = self
@@ -479,6 +504,7 @@ impl Daemon {
                         self.log("Paired host connected");
                     }
                     Backend::Vsock => self.log("VM host connected"),
+                    Backend::Unix => self.log("Unix peer connected"),
                 }
                 self.transports.insert(transport, fingerprint);
             }
@@ -738,14 +764,19 @@ pub fn run(path: &Path, test: bool) -> Result<()> {
                         d.reason.clear();
                         d.log("Debugging settings are available again");
                     }
-                    if d.store.config.backend == Backend::Vsock {
+                    if d.store.config.backend != Backend::Tcp {
                         // Lifecycle checks are shared with TCP; only transport
                         // startup is independent of network interfaces and IPs.
                         if d.bundle.is_none()
                             && Instant::now() >= d.retry_at
                             && let Err(error) = d.start(&[])
                         {
-                            d.stop("error", &format!("Cannot start vsock: {error:#}"));
+                            let name = match d.store.config.backend {
+                                Backend::Vsock => "vsock",
+                                Backend::Unix => "unix",
+                                Backend::Tcp => unreachable!(),
+                            };
+                            d.stop("error", &format!("Cannot start {name}: {error:#}"));
                         }
                     } else if network_check.elapsed() >= Duration::from_secs(2)
                         && Instant::now() >= d.retry_at

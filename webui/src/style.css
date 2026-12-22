@@ -822,6 +822,28 @@ label.setting-row {
   color: var(--danger);
 }
 
+.context-input {
+  width: min(210px, 54%);
+  background: var(--inset);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.context-input:focus {
+  border-color: var(--accent);
+}
+
+.context-input.invalid {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 /* Interfaces */
 .interfaces-block {
   padding: 12px 0;

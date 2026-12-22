@@ -1,6 +1,6 @@
 use super::{environment, network, socket::Endpoint};
 use crate::{
-    config::{Backend, Host},
+    config::{Backend, Host, UnixPeerPolicy},
     crypto::Identity,
 };
 use anyhow::{Result, ensure};
@@ -27,6 +27,7 @@ pub enum Message {
         endpoints: Vec<Endpoint>,
         mdns: Vec<network::Endpoint>,
         backend: Backend,
+        unix_policy: UnixPeerPolicy,
         test: bool,
     },
     Request {
